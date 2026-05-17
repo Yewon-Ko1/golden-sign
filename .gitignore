@@ -1,0 +1,27 @@
+# Python virtual env
+server/.venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+mentra-miniapp/node_modules/
+mentra-miniapp/dist/
+
+# Env
+.env
+server/.env
+mentra-miniapp/.env
+
+# Logs
+*.log
+
+# VSCode
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
