@@ -1,13 +1,4 @@
-EXPECTED_LENGTHS = {
-    "face_keypoints_2d": 210,
-    "pose_keypoints_2d": 75,
-    "hand_left_keypoints_2d": 63,
-    "hand_right_keypoints_2d": 63,
-    "face_keypoints_3d": 280,
-    "pose_keypoints_3d": 100,
-    "hand_left_keypoints_3d": 84,
-    "hand_right_keypoints_3d": 84,
-}
+from app.services.keypoint_schema import EXPECTED_LENGTHS
 
 
 def validate_keypoint_frame(frame: dict) -> dict:
@@ -19,6 +10,13 @@ def validate_keypoint_frame(frame: dict) -> dict:
         }
 
     people = frame["people"]
+
+    if not isinstance(people, dict):
+        return {
+            "status": "error",
+            "field": "people",
+            "message": "people field must be an object",
+        }
 
     for field, expected_length in EXPECTED_LENGTHS.items():
         if field not in people:
@@ -49,5 +47,5 @@ def validate_keypoint_frame(frame: dict) -> dict:
 
     return {
         "status": "ok",
-        "message": "valid keypoint frame",
+        "message": "valid NIA/OpenPose keypoint frame",
     }

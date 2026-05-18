@@ -1,0 +1,60 @@
+export class KeypointSocket {
+  constructor({ url, sessionId, sendIntervalMs, onFinalResult }) {
+    this.url = url;
+    this.sessionId = sessionId;
+    this.sendIntervalMs = sendIntervalMs;
+    this.onFinalResult = onFinalResult;
+    this.socket = null;
+    this.frameIndex = 0;
+    this.lastSentTime = 0;
+  }
+
+  connect() {
+    this.socket = new WebSocket(this.url);
+
+    this.socket.onopen = () => {
+      console.log("WebSocket connected");
+    };
+
+    this.socket.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      console.log("server:", data);
+
+      if (data.type === "inference:final") {
+        this.onFinalResult?.(data);
+      }
+    };
+
+    this.socket.onerror = (error) => {
+      console.error("WebSocket error:", error);
+    };
+
+    this.socket.onclose = () => {
+      console.log("WebSocket closed");
+    };
+  }
+
+  sendFrame(payload) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    const now = Date.now();
+
+    if (now - this.lastSentTime < this.sendIntervalMs) {
+      return;
+    }
+
+    this.lastSentTime = now;
+
+    this.socket.send(JSON.stringify({
+      type: "landmark:frame",
+      sessionId: this.sessionId,
+      frameIndex: this.frameIndex,
+      timestampMs: now,
+      payload,
+    }));
+
+    this.frameIndex += 1;
+  }
+}

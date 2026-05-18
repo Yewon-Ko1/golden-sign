@@ -1,13 +1,14 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-
-from app.services.keypoint_validator import validate_keypoint_frame
-from app.services.frame_buffer import frame_buffer
-from app.services.dummy_inference import run_dummy_inference
 from fastapi.staticfiles import StaticFiles
+
+from app.services.frame_buffer import frame_buffer
+from app.services.inference import run_inference
+from app.services.keypoint_validator import validate_keypoint_frame
 
 app = FastAPI(title="Golden Sign Server")
 
 app.mount("/public", StaticFiles(directory="public"), name="public")
+
 
 @app.get("/health")
 def health_check():
@@ -49,7 +50,7 @@ async def websocket_keypoints(websocket: WebSocket):
 
             if frame_buffer.should_infer(session_id):
                 frames = frame_buffer.get_frames(session_id)
-                result = run_dummy_inference(frames)
+                result = run_inference(session_id, frames)
                 await websocket.send_json(result)
                 frame_buffer.mark_inferred(session_id)
 
