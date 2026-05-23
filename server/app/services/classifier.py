@@ -1,13 +1,21 @@
+from __future__ import annotations
+
+import os
 from dataclasses import dataclass
+from pathlib import Path
 
-CHEST_TIGHTNESS_TEXT = "가슴이 답답해요"
+import numpy as np
 
-POSE_STRIDE_2D = 3
-LEFT_WRIST_INDEX = 7
-RIGHT_WRIST_INDEX = 4
-NECK_INDEX = 1
-MID_HIP_INDEX = 8
-MIN_VISIBILITY = 0.2
+FEATURE_FIELDS = [
+    "pose_keypoints_2d",
+    "hand_left_keypoints_2d",
+    "hand_right_keypoints_2d",
+]
+FEATURE_LENGTH = 201
+DEFAULT_CLASS_NAMES = ["\uB2E4\uB9AC", "\uBA38\uB9AC", "\uBAA9", "\uADC0", "\uD1B5\uC99D"]
+MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "lstm_tuned_sign_model.keras"
+MODEL_CONFIDENCE_THRESHOLD = float(os.getenv("MODEL_CONFIDENCE_THRESHOLD", "0.0"))
+
 
 
 @dataclass
@@ -17,72 +25,124 @@ class Classification:
     label: str
 
 
-def _point(values: list, index: int):
-    offset = index * POSE_STRIDE_2D
-    if len(values) < offset + POSE_STRIDE_2D:
-        return None
+def _field_to_points(frame: dict, field_name: str) -> np.ndarray:
+    values = frame.get("people", {}).get(field_name, [])
+    arr = np.array(values, dtype=np.float32)
 
-    x, y, visibility = values[offset:offset + POSE_STRIDE_2D]
-    if visibility < MIN_VISIBILITY:
-        return None
+    if arr.size == 0:
+        return np.zeros((0, 3), dtype=np.float32)
 
-    return {"x": x, "y": y, "visibility": visibility}
+    point_count = arr.size // 3
+    return arr[: point_count * 3].reshape(point_count, 3)
 
 
-def _distance_to_chest_score(frame: dict) -> float:
-    people = frame.get("people", {})
-    pose = people.get("pose_keypoints_2d", [])
+def _normalize_points(points: np.ndarray) -> np.ndarray:
+    result = points.copy()
 
-    neck = _point(pose, NECK_INDEX)
-    mid_hip = _point(pose, MID_HIP_INDEX)
-    left_wrist = _point(pose, LEFT_WRIST_INDEX)
-    right_wrist = _point(pose, RIGHT_WRIST_INDEX)
+    if result.size == 0:
+        return result
 
-    if not neck or not mid_hip:
-        return 0.0
+    confidence = result[:, 2]
+    visible = confidence > 0
 
-    chest_x = (neck["x"] + mid_hip["x"]) / 2
-    chest_y = (neck["y"] + mid_hip["y"]) / 2
-    torso_height = max(abs(mid_hip["y"] - neck["y"]), 1)
-    scores = []
+    if visible.sum() == 0:
+        return result
 
-    for wrist in (left_wrist, right_wrist):
-        if not wrist:
-            continue
+    center_x = result[visible, 0].mean()
+    center_y = result[visible, 1].mean()
 
-        dx = abs(wrist["x"] - chest_x) / torso_height
-        dy = abs(wrist["y"] - chest_y) / torso_height
-        distance = (dx * dx + dy * dy) ** 0.5
-        scores.append(max(0.0, 1.0 - distance))
+    result[:, 0] = result[:, 0] - center_x
+    result[:, 1] = result[:, 1] - center_y
 
-    if not scores:
-        return 0.0
+    scale_x = result[visible, 0].std()
+    scale_y = result[visible, 1].std()
+    scale = max(float(scale_x), float(scale_y), 1.0)
 
-    return max(scores)
+    result[:, 0] = result[:, 0] / scale
+    result[:, 1] = result[:, 1] / scale
+
+    return result
+
+
+def frame_to_lstm_feature(frame: dict) -> np.ndarray:
+    points = [_field_to_points(frame, field_name) for field_name in FEATURE_FIELDS]
+    all_points = np.concatenate(points, axis=0)
+    all_points = _normalize_points(all_points)
+    feature = all_points.reshape(-1).astype(np.float32)
+
+    if feature.shape[0] != FEATURE_LENGTH:
+        padded = np.zeros((FEATURE_LENGTH,), dtype=np.float32)
+        copy_length = min(FEATURE_LENGTH, feature.shape[0])
+        padded[:copy_length] = feature[:copy_length]
+        return padded
+
+    return feature
+
+
+def resize_sequence(sequence: np.ndarray, seq_len: int) -> np.ndarray:
+    frame_count = len(sequence)
+
+    if frame_count == 0:
+        return np.zeros((seq_len, FEATURE_LENGTH), dtype=np.float32)
+
+    if frame_count < seq_len:
+        padded = np.zeros((seq_len, FEATURE_LENGTH), dtype=np.float32)
+        padded[:frame_count] = sequence
+        return padded
+
+    selected_index = np.linspace(0, frame_count - 1, seq_len).astype(np.int32)
+    return sequence[selected_index]
+
+
+def frames_to_lstm_input(frames: list[dict], seq_len: int) -> np.ndarray:
+    sequence = np.array([frame_to_lstm_feature(frame) for frame in frames], dtype=np.float32)
+    sequence = resize_sequence(sequence, seq_len)
+    return np.expand_dims(sequence, axis=0)
 
 
 class KeypointClassifier:
+    def __init__(self):
+        self.model = None
+        self.seq_len = 30
+        self.class_names = DEFAULT_CLASS_NAMES
+        self.model_path = MODEL_PATH
+
+    def _load_model(self):
+        if self.model is not None:
+            return self.model
+
+        if not self.model_path.exists():
+            raise FileNotFoundError(f"Keras model not found: {self.model_path}")
+
+        import tensorflow as tf
+
+        self.model = tf.keras.models.load_model(self.model_path)
+        input_shape = self.model.input_shape
+
+        if len(input_shape) >= 3 and input_shape[1] is not None:
+            self.seq_len = int(input_shape[1])
+
+        return self.model
+
     def classify(self, frames: list) -> Classification | None:
         if not frames:
             return None
 
-        scores = [_distance_to_chest_score(frame) for frame in frames]
-        active_scores = [score for score in scores if score > 0]
+        model = self._load_model()
+        model_input = frames_to_lstm_input(frames, self.seq_len)
+        probabilities = model.predict(model_input, verbose=0)[0]
 
-        if not active_scores:
+        class_id = int(np.argmax(probabilities))
+        confidence = float(probabilities[class_id])
+
+        if confidence < MODEL_CONFIDENCE_THRESHOLD:
             return None
 
-        confidence = sum(active_scores) / len(active_scores)
-        coverage = len(active_scores) / len(frames)
-        confidence = min(0.99, confidence * 0.75 + coverage * 0.25)
-
-        if confidence < 0.55:
-            return None
-
+        label = self.class_names[class_id]
         return Classification(
-            text=CHEST_TIGHTNESS_TEXT,
+            text=label,
             confidence=round(confidence, 3),
-            label="chest-tightness",
+            label=label,
         )
 
 

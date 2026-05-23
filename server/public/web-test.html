@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Golden Sign LSTM Web Test</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 32px auto;
+      padding: 0 20px;
+      line-height: 1.5;
+    }
+    button {
+      font-size: 16px;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    pre {
+      background: #111;
+      color: #eee;
+      padding: 16px;
+      overflow: auto;
+      min-height: 240px;
+      white-space: pre-wrap;
+    }
+    .ok { color: #0a7f39; font-weight: 700; }
+    .warn { color: #9a5b00; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Golden Sign LSTM Web Test</h1>
+  <p>Run a browser-only simulation for the WebSocket server, 30-frame buffer, classifier, and TTS bridge path.</p>
+
+  <button id="run-test">Run simulated LSTM model test</button>
+  <button id="check-status">Check bridge status</button>
+
+  <p id="summary" class="warn">Ready</p>
+  <pre id="log"></pre>
+
+  <script type="module">
+    const WS_URL = "ws://127.0.0.1:8000/ws/keypoints";
+    const BRIDGE_STATUS_URL = "http://127.0.0.1:3000/golden-sign/status";
+    const logEl = document.getElementById("log");
+    const summaryEl = document.getElementById("summary");
+
+    function log(message, data) {
+      const line = data === undefined ? message : `${message} ${JSON.stringify(data, null, 2)}`;
+      logEl.textContent += `${line}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function makeFrame() {
+      const frame = {
+        version: 1.3,
+        people: {
+          person_id: -1,
+          face_keypoints_2d: Array(210).fill(0),
+          pose_keypoints_2d: Array(75).fill(0),
+          hand_left_keypoints_2d: Array(63).fill(0),
+          hand_right_keypoints_2d: Array(63).fill(0),
+          face_keypoints_3d: Array(280).fill(0),
+          pose_keypoints_3d: Array(100).fill(0),
+          hand_left_keypoints_3d: Array(84).fill(0),
+          hand_right_keypoints_3d: Array(84).fill(0),
+        },
+        camparam: {
+          Intrinsics: { data: "" },
+          CameraMatrix: { data: "" },
+          Distortion: { rows: "5", data: "" },
+        },
+      };
+
+      const pose = frame.people.pose_keypoints_2d;
+      const points = {
+        1: [320, 160, 1],
+        8: [320, 360, 1],
+        4: [330, 260, 1],
+        7: [0, 0, 0],
+      };
+
+      for (const [index, point] of Object.entries(points)) {
+        const offset = Number(index) * 3;
+        pose[offset] = point[0];
+        pose[offset + 1] = point[1];
+        pose[offset + 2] = point[2];
+      }
+
+      return frame;
+    }
+
+    async function checkStatus() {
+      logEl.textContent = "";
+      summaryEl.textContent = "Checking bridge status...";
+      summaryEl.className = "warn";
+
+      const response = await fetch(BRIDGE_STATUS_URL);
+      const data = await response.json();
+      log("Bridge status:", data);
+
+      if (data.goldenSessions?.length) {
+        summaryEl.textContent = "Bridge connected to active Mentra session.";
+        summaryEl.className = "ok";
+      } else {
+        summaryEl.textContent = "Bridge is running, but no active Mentra session is connected.";
+        summaryEl.className = "warn";
+      }
+    }
+
+    async function runTest() {
+      logEl.textContent = "";
+      summaryEl.textContent = "Running simulated 30-frame test...";
+      summaryEl.className = "warn";
+
+      const socket = new WebSocket(WS_URL);
+      const frame = makeFrame();
+      const responses = [];
+      const sessionId = `web-test-${Date.now()}`;
+
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve;
+        socket.onerror = reject;
+      });
+
+      socket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        responses.push(data);
+        log("server:", data);
+
+        if (data.type === "inference:final") {
+          summaryEl.textContent = `Predicted: ${data.text} / tts=${data.tts?.reason ?? "unknown"}`;
+          summaryEl.className = data.tts?.sent ? "ok" : "warn";
+          socket.close();
+        }
+      };
+
+      for (let i = 0; i < 30; i += 1) {
+        socket.send(JSON.stringify({
+          type: "landmark:frame",
+          sessionId,
+          frameIndex: i,
+          timestampMs: Date.now() + i,
+          payload: frame,
+        }));
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+
+      setTimeout(() => {
+        if (!responses.some((item) => item.type === "inference:final")) {
+          summaryEl.textContent = "No final inference received. Check server logs.";
+          summaryEl.className = "warn";
+          socket.close();
+        }
+      }, 3000);
+    }
+
+    document.getElementById("run-test").addEventListener("click", () => {
+      runTest().catch((error) => {
+        summaryEl.textContent = error.message;
+        summaryEl.className = "warn";
+        log("error:", String(error));
+      });
+    });
+
+    document.getElementById("check-status").addEventListener("click", () => {
+      checkStatus().catch((error) => {
+        summaryEl.textContent = error.message;
+        summaryEl.className = "warn";
+        log("error:", String(error));
+      });
+    });
+  </script>
+</body>
+</html>

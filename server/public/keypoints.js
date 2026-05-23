@@ -2,7 +2,7 @@ function zeros(length) {
   return Array(length).fill(0);
 }
 
-function flattenLandmarks2D(landmarks, count, width, height) {
+function flattenLandmarks2D(landmarks, count) {
   const result = [];
 
   if (!landmarks) {
@@ -17,8 +17,8 @@ function flattenLandmarks2D(landmarks, count, width, height) {
       continue;
     }
 
-    result.push(lm.x * width);
-    result.push(lm.y * height);
+    result.push(lm.x);
+    result.push(lm.y);
     result.push(lm.visibility ?? 1);
   }
 
@@ -111,10 +111,10 @@ export function makeKeypointPayload(results, canvas) {
     version: 1.3,
     people: {
       person_id: -1,
-      face_keypoints_2d: flattenLandmarks2D(face70, 70, canvas.width, canvas.height),
-      pose_keypoints_2d: flattenLandmarks2D(pose25, 25, canvas.width, canvas.height),
-      hand_left_keypoints_2d: flattenLandmarks2D(results.leftHandLandmarks, 21, canvas.width, canvas.height),
-      hand_right_keypoints_2d: flattenLandmarks2D(results.rightHandLandmarks, 21, canvas.width, canvas.height),
+      face_keypoints_2d: flattenLandmarks2D(face70, 70),
+      pose_keypoints_2d: flattenLandmarks2D(pose25, 25),
+      hand_left_keypoints_2d: flattenLandmarks2D(results.leftHandLandmarks, 21),
+      hand_right_keypoints_2d: flattenLandmarks2D(results.rightHandLandmarks, 21),
       face_keypoints_3d: flattenLandmarks3D(face70, 70),
       pose_keypoints_3d: flattenLandmarks3D(pose25, 25),
       hand_left_keypoints_3d: flattenLandmarks3D(results.leftHandLandmarks, 21),

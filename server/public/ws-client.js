@@ -21,6 +21,13 @@ export class KeypointSocket {
       console.log("server:", data);
 
       if (data.type === "inference:final") {
+        const resultEl = document.getElementById("result");
+        if (resultEl) {
+          const confidence =
+            typeof data.confidence === "number" ? ` (${Math.round(data.confidence * 100)}%)` : "";
+          resultEl.textContent = `Server result: ${data.text}${confidence}`;
+        }
+
         this.onFinalResult?.(data);
       }
     };

@@ -1,11 +1,23 @@
-from app.services.classifier import classifier
-from app.services.model_input import describe_model_input
+from app.services.classifier import FEATURE_FIELDS, FEATURE_LENGTH, classifier
 from app.services.tts_client import tts_client
 
 
+def describe_lstm_model_input(frame_count: int) -> dict:
+    return {
+        "shape": [1, classifier.seq_len, FEATURE_LENGTH],
+        "sourceFrameCount": frame_count,
+        "featureFields": FEATURE_FIELDS,
+        "featureOrder": [
+            "pose_keypoints_2d[0:75]",
+            "hand_left_keypoints_2d[75:138]",
+            "hand_right_keypoints_2d[138:201]",
+        ],
+    }
+
+
 def run_inference(session_id: str, frames: list) -> dict:
-    model_input = describe_model_input(frames)
     classification = classifier.classify(frames)
+    model_input = describe_lstm_model_input(len(frames))
 
     if classification is None:
         return {

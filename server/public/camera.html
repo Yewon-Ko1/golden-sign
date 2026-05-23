@@ -13,9 +13,16 @@
       max-width: 100%;
       border: 1px solid #ccc;
     }
-    #status {
+    .panel {
       margin-top: 12px;
+    }
+    #status,
+    #result {
       font-weight: bold;
+    }
+    #result {
+      color: #0f766e;
+      font-size: 1.2rem;
     }
   </style>
 </head>
@@ -25,11 +32,14 @@
   <video id="video" autoplay playsinline></video>
   <canvas id="canvas" width="640" height="480"></canvas>
 
-  <div id="status">Camera starting...</div>
+  <div class="panel">
+    <div id="status">Camera starting...</div>
+    <div id="result">Server result: waiting...</div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
-  <script type="module" src="./camera.js"></script>
+  <script type="module" src="./camera.js?v=20260518-2"></script>
 </body>
 </html>

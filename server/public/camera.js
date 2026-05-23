@@ -13,13 +13,16 @@ const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 const statusEl = document.getElementById("status");
+const resultEl = document.getElementById("result");
 
 const keypointSocket = new KeypointSocket({
   url: WS_URL,
   sessionId: SESSION_ID,
   sendIntervalMs: FRAME_SEND_INTERVAL_MS,
   onFinalResult: (data) => {
-    statusEl.textContent = `Server result: ${data.text}`;
+    const confidence =
+      typeof data.confidence === "number" ? ` (${Math.round(data.confidence * 100)}%)` : "";
+    resultEl.textContent = `Server result: ${data.text}${confidence}`;
   },
 });
 

@@ -1,0 +1,35 @@
+{
+  "seq_len": 30,
+  "feature_fields": [
+    "pose_keypoints_2d",
+    "hand_left_keypoints_2d",
+    "hand_right_keypoints_2d"
+  ],
+  "class_names": [
+    "귀",
+    "머리",
+    "목",
+    "다리",
+    "통증"
+  ],
+  "label_to_number": {
+    "귀": 0,
+    "머리": 1,
+    "목": 2,
+    "다리": 3,
+    "통증": 4
+  },
+  "best_param": {
+    "seq_len": 30.0,
+    "lstm_units": 128.0,
+    "dropout": 0.2,
+    "batch_size": 16.0,
+    "learning_rate": 0.001,
+    "val_accuracy": 1.0,
+    "best_val_accuracy": 1.0,
+    "val_loss": 0.01578022912144661,
+    "best_val_loss": 0.01578022912144661,
+    "epochs": 60.0,
+    "seconds": 42.678175926208496
+  }
+}
