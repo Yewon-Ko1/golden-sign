@@ -30,6 +30,17 @@ export class KeypointSocket {
 
         this.onFinalResult?.(data);
       }
+
+      if (data.type === "inference:none") {
+        const resultEl = document.getElementById("result");
+        if (resultEl) {
+          const handRatio =
+            typeof data.handDetectionRatio === "number"
+              ? ` hand=${Math.round(data.handDetectionRatio * 100)}%`
+              : "";
+          resultEl.textContent = `Server result: 인식 안 됨${handRatio}`;
+        }
+      }
     };
 
     this.socket.onerror = (error) => {

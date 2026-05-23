@@ -6,6 +6,25 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_env_file() -> None:
+    env_path = Path(__file__).resolve().parents[2] / ".env"
+
+    if not env_path.exists():
+        return
+
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip())
+
+
+_load_env_file()
+
 FEATURE_FIELDS = [
     "pose_keypoints_2d",
     "hand_left_keypoints_2d",
@@ -15,6 +34,7 @@ FEATURE_LENGTH = 201
 DEFAULT_CLASS_NAMES = ["\uB2E4\uB9AC", "\uBA38\uB9AC", "\uBAA9", "\uADC0", "\uD1B5\uC99D"]
 MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "lstm_tuned_sign_model.keras"
 MODEL_CONFIDENCE_THRESHOLD = float(os.getenv("MODEL_CONFIDENCE_THRESHOLD", "0.0"))
+MIN_HAND_DETECTION_RATIO = float(os.getenv("MIN_HAND_DETECTION_RATIO", "0.3"))
 
 
 
@@ -100,6 +120,26 @@ def frames_to_lstm_input(frames: list[dict], seq_len: int) -> np.ndarray:
     return np.expand_dims(sequence, axis=0)
 
 
+def _has_hand_keypoints(frame: dict) -> bool:
+    people = frame.get("people", {})
+
+    for field_name in ("hand_left_keypoints_2d", "hand_right_keypoints_2d"):
+        points = _field_to_points({"people": people}, field_name)
+
+        if points.size > 0 and np.any(points[:, 2] > 0):
+            return True
+
+    return False
+
+
+def hand_detection_ratio(frames: list[dict]) -> float:
+    if not frames:
+        return 0.0
+
+    hand_frame_count = sum(1 for frame in frames if _has_hand_keypoints(frame))
+    return hand_frame_count / len(frames)
+
+
 class KeypointClassifier:
     def __init__(self):
         self.model = None
@@ -126,6 +166,9 @@ class KeypointClassifier:
 
     def classify(self, frames: list) -> Classification | None:
         if not frames:
+            return None
+
+        if hand_detection_ratio(frames) < MIN_HAND_DETECTION_RATIO:
             return None
 
         model = self._load_model()

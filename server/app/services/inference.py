@@ -1,4 +1,10 @@
-from app.services.classifier import FEATURE_FIELDS, FEATURE_LENGTH, classifier
+from app.services.classifier import (
+    FEATURE_FIELDS,
+    FEATURE_LENGTH,
+    MIN_HAND_DETECTION_RATIO,
+    classifier,
+    hand_detection_ratio,
+)
 from app.services.tts_client import tts_client
 
 
@@ -18,6 +24,7 @@ def describe_lstm_model_input(frame_count: int) -> dict:
 def run_inference(session_id: str, frames: list) -> dict:
     classification = classifier.classify(frames)
     model_input = describe_lstm_model_input(len(frames))
+    hand_ratio = round(hand_detection_ratio(frames), 3)
 
     if classification is None:
         return {
@@ -25,6 +32,8 @@ def run_inference(session_id: str, frames: list) -> dict:
             "sessionId": session_id,
             "frameCount": len(frames),
             "modelInput": model_input,
+            "handDetectionRatio": hand_ratio,
+            "minHandDetectionRatio": MIN_HAND_DETECTION_RATIO,
             "reason": "no-supported-sign-detected",
         }
 
@@ -38,6 +47,7 @@ def run_inference(session_id: str, frames: list) -> dict:
         "confidence": classification.confidence,
         "frameCount": len(frames),
         "modelInput": model_input,
+        "handDetectionRatio": hand_ratio,
         "tts": {
             "sent": tts_result.sent,
             "reason": tts_result.reason,

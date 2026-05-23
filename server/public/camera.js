@@ -6,8 +6,8 @@ import {
   WS_URL,
 } from "./config.js";
 import { drawResults, startHolisticCamera } from "./holistic-camera.js";
-import { makeKeypointPayload } from "./keypoints.js";
-import { KeypointSocket } from "./ws-client.js";
+import { makeKeypointPayload } from "./keypoints.js?v=20260523-1";
+import { KeypointSocket } from "./ws-client.js?v=20260523-1";
 
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
