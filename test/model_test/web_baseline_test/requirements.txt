@@ -1,0 +1,8 @@
+numpy
+opencv-python
+mediapipe==0.10.21; python_version < "3.13"
+streamlit
+streamlit-webrtc
+av
+tensorflow; python_version < "3.13"
+pandas

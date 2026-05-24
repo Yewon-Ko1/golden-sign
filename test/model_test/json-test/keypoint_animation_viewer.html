@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenPose Keypoint Animation Viewer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101114;
+      --panel: #191b21;
+      --panel-2: #20232b;
+      --text: #f3f5f7;
+      --muted: #9ba3af;
+      --line: #333946;
+      --pose: #54c6eb;
+      --face: #f3c969;
+      --left: #84df7c;
+      --right: #ff7b8a;
+      --accent: #8bb7ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      min-height: 100vh;
+    }
+
+    main {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      min-width: 0;
+      border-right: 1px solid var(--line);
+    }
+
+    header,
+    .controls,
+    aside {
+      background: var(--panel);
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .stage-wrap {
+      min-height: 0;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      max-height: calc(100vh - 150px);
+      background: #08090b;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: auto auto minmax(180px, 1fr) auto auto auto;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--line);
+    }
+
+    button,
+    .file-button {
+      height: 34px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button:hover,
+    .file-button:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    input[type="range"] {
+      width: 100%;
+    }
+
+    .number {
+      width: 72px;
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #111318;
+      color: var(--text);
+      padding: 0 8px;
+    }
+
+    aside {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+    }
+
+    .side-section {
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .side-title {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      font-size: 13px;
+    }
+
+    .stats span {
+      color: var(--muted);
+    }
+
+    .coord-panel {
+      min-height: 0;
+      overflow: auto;
+      padding: 14px;
+    }
+
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #d9e2ec;
+    }
+
+    @media (max-width: 900px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+
+      main {
+        border-right: 0;
+      }
+
+      aside {
+        min-height: 420px;
+        border-top: 1px solid var(--line);
+      }
+
+      .controls {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .controls input[type="range"] {
+        grid-column: 1 / -1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <main>
+      <header>
+        <h1>OpenPose Keypoint Animation Viewer</h1>
+        <div class="status" id="status">폴더를 선택하세요</div>
+      </header>
+
+      <div class="stage-wrap">
+        <canvas id="stage" width="1280" height="720"></canvas>
+      </div>
+
+      <div class="controls">
+        <label class="file-button">
+          폴더 선택
+          <input id="folderInput" type="file" webkitdirectory multiple accept=".json,application/json">
+        </label>
+        <button id="playButton" disabled>재생</button>
+        <input id="timeline" type="range" min="0" max="0" value="0" disabled>
+        <label>
+          FPS
+          <input id="fpsInput" class="number" type="number" min="1" max="60" value="12">
+        </label>
+        <button id="prevButton" disabled>이전</button>
+        <button id="nextButton" disabled>다음</button>
+      </div>
+    </main>
+
+    <aside>
+      <section class="side-section">
+        <p class="side-title">Fields</p>
+        <div class="legend">
+          <div class="legend-item"><span class="swatch" style="background: var(--pose)"></span>pose 25</div>
+          <div class="legend-item"><span class="swatch" style="background: var(--face)"></span>face 70</div>
+          <div class="legend-item"><span class="swatch" style="background: var(--left)"></span>left hand 21</div>
+          <div class="legend-item"><span class="swatch" style="background: var(--right)"></span>right hand 21</div>
+        </div>
+      </section>
+
+      <section class="side-section">
+        <p class="side-title">Frame</p>
+        <div class="stats">
+          <div><span>file</span><br><strong id="fileName">-</strong></div>
+          <div><span>frame</span><br><strong id="frameIndex">0 / 0</strong></div>
+          <div><span>points</span><br><strong id="pointCount">0</strong></div>
+          <div><span>bounds</span><br><strong id="boundsText">-</strong></div>
+        </div>
+      </section>
+
+      <section class="coord-panel">
+        <p class="side-title">Current Frame Coordinates 2D/3D</p>
+        <pre id="coordDump">폴더 선택에서 01_real_word_keypoint_selected/NIA_SL_WORD0689_REAL01_D 를 선택하세요.</pre>
+      </section>
+    </aside>
+  </div>
+
+  <script>
+    const POINT_FIELDS = [
+      { key: "pose_keypoints_2d", name: "pose", color: "#54c6eb", size: 4 },
+      { key: "face_keypoints_2d", name: "face", color: "#f3c969", size: 2.4 },
+      { key: "hand_left_keypoints_2d", name: "left_hand", color: "#84df7c", size: 3.4 },
+      { key: "hand_right_keypoints_2d", name: "right_hand", color: "#ff7b8a", size: 3.4 },
+    ];
+
+    const DUMP_FIELDS = [
+      "pose_keypoints_2d",
+      "face_keypoints_2d",
+      "hand_left_keypoints_2d",
+      "hand_right_keypoints_2d",
+      "pose_keypoints_3d",
+      "face_keypoints_3d",
+      "hand_left_keypoints_3d",
+      "hand_right_keypoints_3d",
+    ];
+
+    const UPPER_BODY_ONLY = true;
+    const POSE_CONF_THRESHOLD = 0.05;
+    const BODY25_LOWER_HIDE = new Set([10, 11, 13, 14, 19, 20, 21, 22, 23, 24]);
+
+    const BODY25_UPPER_EDGES = [
+      [1, 0],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [1, 5],
+      [5, 6],
+      [6, 7],
+      [1, 8],
+      [8, 9],
+      [8, 12],
+    ];
+
+    const BODY25_FULL_EDGES = [
+      ...BODY25_UPPER_EDGES,
+      [9, 10], [10, 11], [12, 13], [13, 14],
+      [0, 15], [15, 17], [0, 16], [16, 18],
+      [14, 19], [19, 20], [14, 21],
+      [11, 22], [22, 23], [11, 24],
+    ];
+
+    const POSE_EDGES = UPPER_BODY_ONLY ? BODY25_UPPER_EDGES : BODY25_FULL_EDGES;
+
+    const HAND_EDGES = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [0, 9], [9, 10], [10, 11], [11, 12],
+      [0, 13], [13, 14], [14, 15], [15, 16],
+      [0, 17], [17, 18], [18, 19], [19, 20],
+    ];
+
+    const FACE_EDGES = [
+      ...rangeEdges(0, 16),
+      ...rangeEdges(17, 21),
+      ...rangeEdges(22, 26),
+      ...rangeEdges(27, 30),
+      ...rangeEdges(31, 35),
+      ...rangeEdges(36, 41), [41, 36],
+      ...rangeEdges(42, 47), [47, 42],
+      ...rangeEdges(48, 59), [59, 48],
+      ...rangeEdges(60, 67), [67, 60],
+    ];
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const folderInput = document.getElementById("folderInput");
+    const playButton = document.getElementById("playButton");
+    const prevButton = document.getElementById("prevButton");
+    const nextButton = document.getElementById("nextButton");
+    const timeline = document.getElementById("timeline");
+    const fpsInput = document.getElementById("fpsInput");
+    const statusEl = document.getElementById("status");
+    const fileNameEl = document.getElementById("fileName");
+    const frameIndexEl = document.getElementById("frameIndex");
+    const pointCountEl = document.getElementById("pointCount");
+    const boundsTextEl = document.getElementById("boundsText");
+    const coordDumpEl = document.getElementById("coordDump");
+
+    let frames = [];
+    let currentIndex = 0;
+    let isPlaying = false;
+    let lastTick = 0;
+    let animationId = null;
+
+    folderInput.addEventListener("change", async (event) => {
+      const files = Array.from(event.target.files || [])
+        .filter((file) => file.name.endsWith(".json"))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+      if (!files.length) {
+        setStatus("JSON 파일이 없습니다");
+        return;
+      }
+
+      setStatus(`${files.length}개 JSON 로딩 중`);
+      frames = [];
+      currentIndex = 0;
+
+      for (const file of files) {
+        try {
+          const data = JSON.parse(await file.text());
+          frames.push({
+            name: file.name,
+            relativePath: file.webkitRelativePath || file.name,
+            data,
+            points: extractAll2DPoints(data),
+            raw2D: extractRaw2DFields(data),
+            rawAll: extractRawKeypointFields(data),
+          });
+        } catch (error) {
+          console.warn("JSON parse failed:", file.name, error);
+        }
+      }
+
+      if (!frames.length) {
+        setStatus("읽을 수 있는 JSON이 없습니다");
+        return;
+      }
+
+      timeline.max = String(frames.length - 1);
+      timeline.value = "0";
+      timeline.disabled = false;
+      playButton.disabled = false;
+      prevButton.disabled = false;
+      nextButton.disabled = false;
+      setStatus(`${frames.length}개 프레임 준비됨`);
+      render();
+    });
+
+    playButton.addEventListener("click", () => {
+      if (!frames.length) return;
+      isPlaying = !isPlaying;
+      playButton.textContent = isPlaying ? "정지" : "재생";
+      lastTick = performance.now();
+      if (isPlaying) animationId = requestAnimationFrame(loop);
+    });
+
+    prevButton.addEventListener("click", () => {
+      if (!frames.length) return;
+      currentIndex = Math.max(0, currentIndex - 1);
+      timeline.value = String(currentIndex);
+      render();
+    });
+
+    nextButton.addEventListener("click", () => {
+      if (!frames.length) return;
+      currentIndex = Math.min(frames.length - 1, currentIndex + 1);
+      timeline.value = String(currentIndex);
+      render();
+    });
+
+    timeline.addEventListener("input", () => {
+      currentIndex = Number(timeline.value);
+      render();
+    });
+
+    window.addEventListener("resize", render);
+
+    function loop(now) {
+      if (!isPlaying) return;
+      const fps = Math.max(1, Math.min(60, Number(fpsInput.value) || 12));
+      const frameMs = 1000 / fps;
+
+      if (now - lastTick >= frameMs) {
+        currentIndex = (currentIndex + 1) % frames.length;
+        timeline.value = String(currentIndex);
+        render();
+        lastTick = now;
+      }
+
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function render() {
+      fitCanvasToDisplay();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawGrid();
+
+      if (!frames.length) {
+        drawEmptyState();
+        return;
+      }
+
+      const frame = frames[currentIndex];
+      const bounds = getBounds(frame.points);
+      const transform = makeTransform(bounds);
+
+      drawEdges(frame, transform);
+      drawPoints(frame, transform);
+      updateInfo(frame, bounds);
+    }
+
+    function fitCanvasToDisplay() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.max(320, Math.floor(rect.width * dpr));
+      const height = Math.max(240, Math.floor(rect.height * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+
+    function drawGrid() {
+      ctx.save();
+      ctx.strokeStyle = "#161a21";
+      ctx.lineWidth = 1;
+      const step = 80 * (window.devicePixelRatio || 1);
+      for (let x = 0; x < canvas.width; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawEmptyState() {
+      ctx.save();
+      ctx.fillStyle = "#9ba3af";
+      ctx.font = `${16 * (window.devicePixelRatio || 1)}px Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("01_real_word_keypoint_selected/NIA_SL_WORD0689_REAL01_D 폴더를 선택하세요", canvas.width / 2, canvas.height / 2);
+      ctx.restore();
+    }
+
+    function drawEdges(frame, transform) {
+      drawFieldEdges("pose_keypoints_2d", frame.raw2D.pose_keypoints_2d, POSE_EDGES, "#54c6eb", transform, 1.8);
+      drawFieldEdges("face_keypoints_2d", frame.raw2D.face_keypoints_2d, FACE_EDGES, "#f3c969", transform, 1.1);
+      drawFieldEdges("hand_left_keypoints_2d", frame.raw2D.hand_left_keypoints_2d, HAND_EDGES, "#84df7c", transform, 1.5);
+      drawFieldEdges("hand_right_keypoints_2d", frame.raw2D.hand_right_keypoints_2d, HAND_EDGES, "#ff7b8a", transform, 1.5);
+    }
+
+    function drawFieldEdges(fieldKey, values, edges, color, transform, width) {
+      const points = valuesToPoints(values);
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.52;
+      ctx.lineWidth = width * (window.devicePixelRatio || 1);
+
+      for (const [a, b] of edges) {
+        const p1 = points[a];
+        const p2 = points[b];
+        if (!isVisiblePoint(fieldKey, p1) || !isVisiblePoint(fieldKey, p2)) continue;
+        const s1 = transform(p1.x, p1.y);
+        const s2 = transform(p2.x, p2.y);
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function drawPoints(frame, transform) {
+      const dpr = window.devicePixelRatio || 1;
+      ctx.save();
+
+      for (const field of POINT_FIELDS) {
+        const values = frame.raw2D[field.key];
+        const points = valuesToPoints(values);
+        ctx.fillStyle = field.color;
+        ctx.strokeStyle = "#050608";
+        ctx.lineWidth = 1.2 * dpr;
+
+        for (const point of points) {
+          if (!isVisiblePoint(field.key, point)) continue;
+          const screen = transform(point.x, point.y);
+          ctx.beginPath();
+          ctx.arc(screen.x, screen.y, field.size * dpr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function updateInfo(frame, bounds) {
+      const pointCount = frame.points.filter((point) => isVisiblePoint(point.field, point)).length;
+      fileNameEl.textContent = frame.name;
+      frameIndexEl.textContent = `${currentIndex + 1} / ${frames.length}`;
+      pointCountEl.textContent = String(pointCount);
+      boundsTextEl.textContent = bounds
+        ? `${round(bounds.minX)},${round(bounds.minY)} - ${round(bounds.maxX)},${round(bounds.maxY)}`
+        : "-";
+      coordDumpEl.textContent = JSON.stringify(frame.rawAll, null, 2);
+    }
+
+    function extractPeople(data) {
+      const people = data && data.people;
+      if (Array.isArray(people)) return people[0] || {};
+      if (people && typeof people === "object") return people;
+      return {};
+    }
+
+    function extractRaw2DFields(data) {
+      const people = extractPeople(data);
+      const result = {};
+      for (const field of POINT_FIELDS) {
+        result[field.key] = Array.isArray(people[field.key]) ? people[field.key] : [];
+      }
+      return result;
+    }
+
+    function extractRawKeypointFields(data) {
+      const people = extractPeople(data);
+      const result = {};
+      for (const key of DUMP_FIELDS) {
+        result[key] = Array.isArray(people[key]) ? people[key] : [];
+      }
+      return result;
+    }
+
+    function extractAll2DPoints(data) {
+      const raw = extractRaw2DFields(data);
+      return POINT_FIELDS.flatMap((field) => valuesToPoints(raw[field.key]).map((point) => ({
+        ...point,
+        field: field.key,
+      })));
+    }
+
+    function valuesToPoints(values) {
+      const points = [];
+      for (let i = 0; i + 2 < values.length; i += 3) {
+        points.push({
+          index: i / 3,
+          x: Number(values[i]),
+          y: Number(values[i + 1]),
+          c: Number(values[i + 2]),
+        });
+      }
+      return points;
+    }
+
+    function isVisiblePoint(fieldKey, point) {
+      if (fieldKey === "pose_keypoints_2d") {
+        return isVisiblePosePoint(point);
+      }
+      return isVisible(point);
+    }
+
+    function isVisiblePosePoint(point) {
+      if (!point) return false;
+      if (UPPER_BODY_ONLY && BODY25_LOWER_HIDE.has(point.index)) return false;
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+      if ((point.c ?? 0) <= POSE_CONF_THRESHOLD) return false;
+      return true;
+    }
+
+    function isVisible(point) {
+      return point && Number.isFinite(point.x) && Number.isFinite(point.y) && (point.c ?? 0) > POSE_CONF_THRESHOLD;
+    }
+
+    function getBounds(points) {
+      const visible = points.filter((point) => isVisiblePoint(point.field, point));
+      if (!visible.length) return null;
+      return {
+        minX: Math.min(...visible.map((point) => point.x)),
+        minY: Math.min(...visible.map((point) => point.y)),
+        maxX: Math.max(...visible.map((point) => point.x)),
+        maxY: Math.max(...visible.map((point) => point.y)),
+      };
+    }
+
+    function makeTransform(bounds) {
+      const padding = 40 * (window.devicePixelRatio || 1);
+      if (!bounds) {
+        return (x, y) => ({ x, y });
+      }
+
+      const sourceWidth = Math.max(1, bounds.maxX - bounds.minX);
+      const sourceHeight = Math.max(1, bounds.maxY - bounds.minY);
+      const scale = Math.min(
+        (canvas.width - padding * 2) / sourceWidth,
+        (canvas.height - padding * 2) / sourceHeight
+      );
+      const offsetX = (canvas.width - sourceWidth * scale) / 2 - bounds.minX * scale;
+      const offsetY = (canvas.height - sourceHeight * scale) / 2 - bounds.minY * scale;
+
+      return (x, y) => ({
+        x: x * scale + offsetX,
+        y: y * scale + offsetY,
+      });
+    }
+
+    function rangeEdges(start, end) {
+      const edges = [];
+      for (let index = start; index < end; index += 1) {
+        edges.push([index, index + 1]);
+      }
+      return edges;
+    }
+
+    function round(value) {
+      return Number(value).toFixed(1);
+    }
+
+    function setStatus(message) {
+      statusEl.textContent = message;
+    }
+
+    render();
+  </script>
+</body>
+</html>

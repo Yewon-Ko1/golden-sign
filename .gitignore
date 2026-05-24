@@ -25,3 +25,17 @@ mentra-miniapp/.env
 # OS
 .DS_Store
 Thumbs.db
+# model_test local environments
+test/model_test/.venv/
+test/model_test/.venv312/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# model_test outputs
+test/model_test/json-test/outputs/
+test/model_test/web_baseline_test/outputs/
