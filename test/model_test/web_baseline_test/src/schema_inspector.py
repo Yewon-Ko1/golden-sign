@@ -34,6 +34,12 @@ class KeypointSchema:
         return self.face_len // self.values_per_point
 
 
+DEFAULT_SCHEMA_WARNING = (
+    "기준 JSON 파일을 찾지 못해 OpenPose 예시 JSON 비교는 건너뜁니다.\n"
+    "실시간 MediaPipe 변환 및 모델 추론은 계속 진행됩니다."
+)
+
+
 def load_json(path: str | Path) -> dict[str, Any]:
     with Path(path).open("r", encoding="utf-8") as f:
         return json.load(f)
@@ -98,9 +104,72 @@ def inspect_schema(path: str | Path) -> KeypointSchema:
     )
 
 
+def default_schema() -> KeypointSchema:
+    all_key_lengths = {
+        "pose_keypoints_2d": 75,
+        "face_keypoints_2d": 210,
+        "hand_left_keypoints_2d": 63,
+        "hand_right_keypoints_2d": 63,
+        "pose_keypoints_3d": 100,
+        "face_keypoints_3d": 280,
+        "hand_left_keypoints_3d": 84,
+        "hand_right_keypoints_3d": 84,
+    }
+    return KeypointSchema(
+        top_level_keys=["version", "people"],
+        person_key="people",
+        pose_key="pose_keypoints_2d",
+        face_key="face_keypoints_2d",
+        left_hand_key="hand_left_keypoints_2d",
+        right_hand_key="hand_right_keypoints_2d",
+        pose_len=75,
+        face_len=210,
+        left_hand_len=63,
+        right_hand_len=63,
+        values_per_point=3,
+        all_key_lengths=all_key_lengths,
+    )
+
+
+def default_example_json() -> dict[str, Any]:
+    schema = default_schema()
+    people = {
+        "person_id": -1,
+        schema.pose_key: [0.0] * schema.pose_len,
+        schema.face_key: [0.0] * schema.face_len,
+        schema.left_hand_key: [0.0] * schema.left_hand_len,
+        schema.right_hand_key: [0.0] * schema.right_hand_len,
+    }
+    for key, length in schema.all_key_lengths.items():
+        if key.endswith("_3d"):
+            people[key] = [0.0] * length
+    return {"version": 1.3, "people": people}
+
+
+def load_schema_or_default(path: str | Path) -> tuple[KeypointSchema, dict[str, Any], bool, str]:
+    reference_path = Path(path)
+    if not reference_path.exists():
+        return default_schema(), default_example_json(), False, DEFAULT_SCHEMA_WARNING
+
+    data = load_json(reference_path)
+    return inspect_schema(reference_path), data, True, f"기준 JSON: {reference_path}"
+
+
 def schema_report(path: str | Path) -> str:
-    schema = inspect_schema(path)
+    reference_path = Path(path)
+    if not reference_path.exists():
+        schema = default_schema()
+        prefix = [
+            DEFAULT_SCHEMA_WARNING,
+            "",
+            "fallback schema: OpenPose BODY_25 + face70 + hand21",
+        ]
+    else:
+        schema = inspect_schema(reference_path)
+        prefix = [f"reference JSON: {reference_path}"]
+
     lines = [
+        *prefix,
         f"top-level keys: {schema.top_level_keys}",
         f"person key: {schema.person_key}",
         f"pose: {schema.pose_key} length={schema.pose_len}",
@@ -118,4 +187,3 @@ def schema_report(path: str | Path) -> str:
         }:
             lines.append(f"{key}: length={length}")
     return "\n".join(lines)
-

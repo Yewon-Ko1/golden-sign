@@ -51,7 +51,7 @@ JSON 배열 길이와 모델 입력 차원은 그대로 유지합니다. 따라�
 ## 설치
 
 ```bash
-cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/model_test
+cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/golden-sign/test/model_test
 python3.12 -m venv .venv312
 source .venv312/bin/activate
 pip install -r web_baseline_test/requirements.txt
@@ -61,13 +61,25 @@ pip install -r web_baseline_test/requirements.txt
 
 ## 실행
 
+`web_baseline_test`는 현재 파일 위치를 기준으로 `test/model_test` 루트를 자동 계산합니다. 앱을 `golden-sign` 루트에서 실행해도, `test/model_test/web_baseline_test` 안에서 실행해도 모델 경로와 기준 JSON 경로를 찾도록 처리되어 있습니다.
+
+권장 실행:
+
 ```bash
-cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/model_test
-source .venv312/bin/activate
-streamlit run web_baseline_test/app.py
+cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/golden-sign
+test/model_test/.venv312/bin/python -m streamlit run test/model_test/web_baseline_test/app.py
+```
+
+또는:
+
+```bash
+cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/golden-sign/test/model_test/web_baseline_test
+../.venv312/bin/python -m streamlit run app.py
 ```
 
 브라우저에서 웹캠 권한을 허용하면 카메라 화면, 변환된 JSON 기반 skeleton overlay, 예측 결과와 디버그 정보가 표시됩니다.
+
+기준 JSON이 없으면 schema 비교만 건너뛰고 앱은 계속 실행됩니다. 실시간 MediaPipe 변환, 30프레임 버퍼, 모델 추론 흐름은 유지됩니다.
 
 ## 필요한 파일
 
@@ -98,6 +110,8 @@ Model file not found. Run lstm_tuning.ipynb and save the model, or update config
 
 화면에 표시되는 값은 정답이 없는 실시간 상황에서는 "정확도"가 아니라 "모델 신뢰도"입니다. 정답 라벨을 선택한 경우에만 누적 테스트 정확도를 계산합니다.
 
+top1 confidence가 `0.7` 이하이면 인식 결과 영역에는 `추론 중`이 표시됩니다. Top-3와 raw prediction 디버그 정보는 계속 확인할 수 있습니다.
+
 ## 저장 위치
 
 실행마다 session 폴더가 생성됩니다.
@@ -117,7 +131,7 @@ web_baseline_test/outputs/
 예시 JSON 구조 확인:
 
 ```bash
-cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/model_test
+cd /Users/terry/Documents/홍익대학교/졸프/mentra_app/golden-sign/test/model_test
 python -m web_baseline_test.tools.inspect_json \
   NIA_SL_WORD1501_REAL01_D_000000000000_keypoints.json
 ```

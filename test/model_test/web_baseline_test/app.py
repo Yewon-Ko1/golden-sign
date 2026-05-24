@@ -17,13 +17,13 @@ if str(PACKAGE_PARENT) not in sys.path:
 import streamlit as st
 from streamlit_webrtc import VideoProcessorBase, WebRtcMode, webrtc_streamer
 
-from web_baseline_test.src.config import RuntimeSettings
+from web_baseline_test.src.config import RuntimeSettings, resolve_user_path
 from web_baseline_test.src.feature_builder import FeatureBuilder
 from web_baseline_test.src.inference_adapter import InferenceAdapter
 from web_baseline_test.src.logger import SessionLogger
 from web_baseline_test.src.mediapipe_extractor import MediaPipeHolisticExtractor
 from web_baseline_test.src.openpose_json_converter import OpenPoseJsonConverter
-from web_baseline_test.src.schema_inspector import inspect_schema, load_json, schema_report
+from web_baseline_test.src.schema_inspector import load_schema_or_default, schema_report
 from web_baseline_test.src.segmenter import HandSegmenter
 from web_baseline_test.src.sequence_buffer import SequenceBuffer
 from web_baseline_test.src.skeleton_drawer import draw_converted_json, draw_status
@@ -34,12 +34,19 @@ from web_baseline_test.src.upper_body_pose import (
 )
 
 
+DISPLAY_CONFIDENCE_THRESHOLD = 0.7
+
+
 class BaselineVideoProcessor(VideoProcessorBase):
     def __init__(self, settings: RuntimeSettings, truth_label: str | None) -> None:
         self.settings = settings
         self.truth_label = truth_label
-        self.schema = inspect_schema(settings.example_json_path)
-        self.example_json = load_json(settings.example_json_path)
+        (
+            self.schema,
+            self.example_json,
+            self.reference_schema_available,
+            self.reference_schema_message,
+        ) = load_schema_or_default(settings.example_json_path)
         self.extractor = MediaPipeHolisticExtractor()
         self.converter = OpenPoseJsonConverter(self.example_json, self.schema)
         self.inference = InferenceAdapter(settings.model_path, settings.model_config_path)
@@ -61,8 +68,9 @@ class BaselineVideoProcessor(VideoProcessorBase):
         self.correct_count = 0
         self.test_count = 0
         self.last_stats: dict[str, Any] = {
-            "prediction": "모델 대기",
+            "prediction": "추론 중",
             "confidence": 0.0,
+            "raw_prediction": "",
             "top3": [],
             "segment_state": "IDLE",
             "buffer": f"0/{settings.window_size}",
@@ -74,6 +82,7 @@ class BaselineVideoProcessor(VideoProcessorBase):
             "upper_body_only": UPPER_BODY_ONLY,
             "lower_body_zeroed_indices": lower_body_indices_text(),
             "model_input_shape": "",
+            "reference_schema": self.reference_schema_message,
         }
 
         self.logger.log(
@@ -158,6 +167,10 @@ class BaselineVideoProcessor(VideoProcessorBase):
                 "model_input_shape": prediction_payload.get(
                     "input_shape", self.last_stats.get("model_input_shape", "")
                 ),
+                "raw_prediction": prediction_payload.get(
+                    "raw_label", self.last_stats.get("raw_prediction", "")
+                ),
+                "reference_schema": self.reference_schema_message,
             }
             with self.lock:
                 self.last_stats = stats
@@ -198,8 +211,10 @@ class BaselineVideoProcessor(VideoProcessorBase):
 
         self.window_idx += 1
         prediction = self.inference.predict(model_input)
+        display_label = _display_label(prediction.label, prediction.confidence)
         payload = {
-            "label": prediction.label,
+            "label": display_label,
+            "raw_label": prediction.label,
             "confidence": prediction.confidence,
             "top3": prediction.top3,
             "inference_ms": prediction.inference_ms,
@@ -207,7 +222,7 @@ class BaselineVideoProcessor(VideoProcessorBase):
         }
         if self.truth_label:
             self.test_count += 1
-            if prediction.label == self.truth_label:
+            if display_label == self.truth_label:
                 self.correct_count += 1
 
         if self.settings.save_model_windows:
@@ -228,6 +243,7 @@ def main() -> None:
 
     settings = _sidebar_settings()
     schema_text = schema_report(settings.example_json_path)
+    reference_schema_available = settings.example_json_path.exists()
     class_names = _load_class_names(settings)
     truth_label = st.sidebar.selectbox("정답 라벨", [""] + class_names, index=0) or None
 
@@ -247,6 +263,11 @@ def main() -> None:
         stats_box = st.empty()
         schema_box = st.expander("JSON schema 분석", expanded=False)
         schema_box.code(schema_text)
+        if not reference_schema_available:
+            st.warning(
+                "기준 JSON 파일을 찾지 못해 OpenPose 예시 JSON 비교는 건너뜁니다. "
+                "실시간 MediaPipe 변환 및 모델 추론은 계속 진행됩니다."
+            )
         st.caption(
             "모델 파일이 없으면 추론은 건너뛰고, 카메라/스켈레톤/JSON 저장 흐름만 확인합니다."
         )
@@ -269,9 +290,16 @@ def _sidebar_settings() -> RuntimeSettings:
     save_json = st.sidebar.checkbox("Save every frame JSON", value=True)
     save_windows = st.sidebar.checkbox("Save model windows", value=True)
 
-    model_path = Path(st.sidebar.text_input("model path", str(RuntimeSettings().model_path)))
-    config_path = Path(st.sidebar.text_input("model config path", str(RuntimeSettings().model_config_path)))
+    defaults = RuntimeSettings()
+    model_path = resolve_user_path(st.sidebar.text_input("model path", str(defaults.model_path)))
+    config_path = resolve_user_path(
+        st.sidebar.text_input("model config path", str(defaults.model_config_path))
+    )
+    example_json_path = resolve_user_path(
+        st.sidebar.text_input("reference JSON path", str(defaults.example_json_path))
+    )
     return RuntimeSettings(
+        example_json_path=example_json_path,
         model_path=model_path,
         model_config_path=config_path,
         window_size=int(window_size),
@@ -288,6 +316,12 @@ def _load_class_names(settings: RuntimeSettings) -> list[str]:
     return adapter.class_names
 
 
+def _display_label(raw_label: str, confidence: float) -> str:
+    if float(confidence) <= DISPLAY_CONFIDENCE_THRESHOLD:
+        return "추론 중"
+    return raw_label
+
+
 def _format_stats(stats: dict[str, Any]) -> str:
     top3 = stats.get("top3") or []
     top3_text = " / ".join(f"{label} {score:.2f}" for label, score in top3) or "-"
@@ -295,6 +329,8 @@ def _format_stats(stats: dict[str, Any]) -> str:
 **인식 결과:** {stats.get("prediction", "-")}
 
 **모델 신뢰도:** {float(stats.get("confidence", 0.0)):.3f}
+
+**raw prediction:** {stats.get("raw_prediction", "-")}
 
 **Top-3:** {top3_text}
 
