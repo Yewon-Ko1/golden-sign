@@ -7,7 +7,6 @@ from typing import Any
 from .mediapipe_extractor import LandmarkResult
 from .upper_body_pose import (
     BODY25_LOWER_INDICES,
-    UPPER_BODY_ONLY,
     zero_out_lower_body_pose2d,
     zero_out_lower_body_pose3d,
 )
@@ -68,81 +67,21 @@ POSE25_FROM_MEDIAPIPE33 = [
 ]
 
 FACE70_FROM_MEDIAPIPE468 = [
-    10,
-    338,
-    297,
-    332,
-    284,
-    251,
-    389,
-    356,
-    454,
-    323,
-    361,
-    288,
-    397,
-    365,
-    379,
-    378,
-    400,
-    70,
-    63,
-    105,
-    66,
-    107,
-    336,
-    296,
-    334,
-    293,
-    300,
-    168,
-    197,
-    5,
-    4,
-    75,
-    97,
-    2,
-    326,
-    305,
-    33,
-    160,
-    158,
-    133,
-    153,
-    144,
-    362,
-    385,
-    387,
-    263,
-    373,
-    380,
-    61,
-    39,
-    37,
-    0,
-    267,
-    269,
-    291,
-    405,
-    314,
-    17,
-    84,
-    181,
-    78,
-    82,
-    13,
-    312,
-    308,
-    317,
-    14,
-    87,
-    468,
-    473,
+    234, 93, 132, 58, 172, 136, 150, 149, 152, 378, 379, 365, 397, 288, 361, 323, 454,
+    70, 63, 105, 66, 107,
+    336, 296, 334, 293, 300,
+    168, 6, 197, 195, 5, 4, 98, 2, 327,
+    33, 160, 158, 133, 153, 144,
+    362, 385, 387, 263, 373, 380,
+    61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375,
+    78, 95, 88, 178, 87, 14, 317, 402,
+    None, None,
 ]
 
 
 class OpenPoseJsonConverter:
-    def __init__(self) -> None:
+    def __init__(self, upper_body_only: bool = True) -> None:
+        self.upper_body_only = upper_body_only
         self.schema = KeypointSchema()
         self.example_json = default_example_json(self.schema)
 
@@ -154,9 +93,9 @@ class OpenPoseJsonConverter:
     ) -> dict[str, Any]:
         height, width = frame_shape[:2]
         output = deepcopy(self.example_json)
-        people = output["people"]
+        people = get_people_object(output)
 
-        pose_points = _build_pose25(landmarks.pose_landmarks)
+        pose_points = _build_pose25(landmarks.pose_landmarks, self.upper_body_only)
         face_points = _build_face70(landmarks.face_landmarks)
 
         pose_keypoints_2d = flatten_landmarks_2d(
@@ -166,7 +105,7 @@ class OpenPoseJsonConverter:
             height,
             mirror_processing,
         )
-        if UPPER_BODY_ONLY:
+        if self.upper_body_only:
             pose_keypoints_2d = zero_out_lower_body_pose2d(pose_keypoints_2d)
         people[self.schema.pose_key] = pose_keypoints_2d
         people[self.schema.face_key] = flatten_landmarks_2d(
@@ -175,6 +114,7 @@ class OpenPoseJsonConverter:
             width,
             height,
             mirror_processing,
+            use_visibility=False,
         )
         people[self.schema.left_hand_key] = flatten_landmarks_2d(
             landmarks.left_hand_landmarks,
@@ -182,6 +122,7 @@ class OpenPoseJsonConverter:
             width,
             height,
             mirror_processing,
+            use_visibility=False,
         )
         people[self.schema.right_hand_key] = flatten_landmarks_2d(
             landmarks.right_hand_landmarks,
@@ -189,17 +130,19 @@ class OpenPoseJsonConverter:
             width,
             height,
             mirror_processing,
+            use_visibility=False,
         )
 
-        people["pose_keypoints_3d"] = zero_out_lower_body_pose3d(
-            flatten_landmarks_3d(pose_points, 25)
-        )
-        people["face_keypoints_3d"] = flatten_landmarks_3d(face_points, 70)
+        pose_keypoints_3d = flatten_landmarks_3d(pose_points, 25)
+        if self.upper_body_only:
+            pose_keypoints_3d = zero_out_lower_body_pose3d(pose_keypoints_3d)
+        people["pose_keypoints_3d"] = pose_keypoints_3d
+        people["face_keypoints_3d"] = flatten_landmarks_3d(face_points, 70, use_visibility=False)
         people["hand_left_keypoints_3d"] = flatten_landmarks_3d(
-            landmarks.left_hand_landmarks, 21
+            landmarks.left_hand_landmarks, 21, use_visibility=False
         )
         people["hand_right_keypoints_3d"] = flatten_landmarks_3d(
-            landmarks.right_hand_landmarks, 21
+            landmarks.right_hand_landmarks, 21, use_visibility=False
         )
         return output
 
@@ -207,7 +150,7 @@ class OpenPoseJsonConverter:
 def default_example_json(schema: KeypointSchema | None = None) -> dict[str, Any]:
     schema = schema or KeypointSchema()
     people = {
-        "person_id": -1,
+        "person_id": [-1],
         schema.pose_key: [0.0] * schema.pose_len,
         schema.face_key: [0.0] * schema.face_len,
         schema.left_hand_key: [0.0] * schema.left_hand_len,
@@ -217,7 +160,7 @@ def default_example_json(schema: KeypointSchema | None = None) -> dict[str, Any]
         "hand_left_keypoints_3d": [0.0] * 84,
         "hand_right_keypoints_3d": [0.0] * 84,
     }
-    return {"version": 1.3, "people": people}
+    return {"version": 1.3, "people": [people]}
 
 
 def get_people_object(data: dict[str, Any]) -> dict[str, Any]:
@@ -235,6 +178,7 @@ def flatten_landmarks_2d(
     width: int,
     height: int,
     mirror_x: bool = False,
+    use_visibility: bool = True,
 ) -> list[float]:
     values: list[float] = []
     for index in range(count):
@@ -247,12 +191,16 @@ def flatten_landmarks_2d(
         y = float(getattr(lm, "y", 0.0)) * height
         if mirror_x:
             x = width - x
-        confidence = float(getattr(lm, "visibility", getattr(lm, "presence", 1.0)))
+        confidence = _landmark_confidence(lm) if use_visibility else 1.0
         values.extend([x, y, confidence])
     return values
 
 
-def flatten_landmarks_3d(landmarks: list[Any] | None, count: int) -> list[float]:
+def flatten_landmarks_3d(
+    landmarks: list[Any] | None,
+    count: int,
+    use_visibility: bool = True,
+) -> list[float]:
     values: list[float] = []
     for index in range(count):
         lm = landmarks[index] if landmarks and index < len(landmarks) else None
@@ -260,7 +208,7 @@ def flatten_landmarks_3d(landmarks: list[Any] | None, count: int) -> list[float]
             values.extend([0.0, 0.0, 0.0, 0.0])
             continue
 
-        confidence = float(getattr(lm, "visibility", getattr(lm, "presence", 1.0)))
+        confidence = _landmark_confidence(lm) if use_visibility else 1.0
         values.extend(
             [
                 float(getattr(lm, "x", 0.0)),
@@ -272,12 +220,15 @@ def flatten_landmarks_3d(landmarks: list[Any] | None, count: int) -> list[float]
     return values
 
 
-def _build_pose25(pose_landmarks: list[Any] | None) -> list[Any | None] | None:
+def _build_pose25(
+    pose_landmarks: list[Any] | None,
+    upper_body_only: bool = True,
+) -> list[Any | None] | None:
     if not pose_landmarks:
         return None
     result: list[Any | None] = []
     for body25_index, item in enumerate(POSE25_FROM_MEDIAPIPE33):
-        if UPPER_BODY_ONLY and body25_index in BODY25_LOWER_INDICES:
+        if upper_body_only and body25_index in BODY25_LOWER_INDICES:
             result.append(None)
             continue
         if item == "neck":
@@ -292,10 +243,27 @@ def _build_pose25(pose_landmarks: list[Any] | None) -> list[Any | None] | None:
 def _build_face70(face_landmarks: list[Any] | None) -> list[Any | None] | None:
     if not face_landmarks:
         return None
-    return [
-        face_landmarks[index] if index < len(face_landmarks) else None
-        for index in FACE70_FROM_MEDIAPIPE468
-    ]
+    result: list[Any | None] = []
+    for openpose_index, mediapipe_index in enumerate(FACE70_FROM_MEDIAPIPE468):
+        if mediapipe_index is None:
+            if openpose_index == 68:
+                result.append(_average_existing_landmarks(face_landmarks, [33, 133, 159, 145]))
+            else:
+                result.append(_average_existing_landmarks(face_landmarks, [362, 263, 386, 374]))
+        elif mediapipe_index < len(face_landmarks):
+            result.append(face_landmarks[mediapipe_index])
+        else:
+            result.append(None)
+    return result
+
+
+def _landmark_confidence(lm: Any) -> float:
+    confidence = getattr(lm, "visibility", None)
+    if confidence is None:
+        confidence = getattr(lm, "presence", None)
+    if confidence is None:
+        return 1.0
+    return float(confidence)
 
 
 def _average_landmark(a: Any, b: Any) -> Any:
@@ -310,4 +278,21 @@ def _average_landmark(a: Any, b: Any) -> Any:
         float(getattr(a, "visibility", 1.0)),
         float(getattr(b, "visibility", 1.0)),
     )
+    return lm
+
+
+def _average_existing_landmarks(landmarks: list[Any], indices: list[int]) -> Any | None:
+    selected = [landmarks[index] for index in indices if index < len(landmarks)]
+    if not selected:
+        return None
+
+    class AveragedLandmark:
+        pass
+
+    lm = AveragedLandmark()
+    count = len(selected)
+    lm.x = sum(float(item.x) for item in selected) / count
+    lm.y = sum(float(item.y) for item in selected) / count
+    lm.z = sum(float(getattr(item, "z", 0.0)) for item in selected) / count
+    lm.visibility = 1.0
     return lm

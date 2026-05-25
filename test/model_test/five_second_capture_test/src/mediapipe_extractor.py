@@ -46,7 +46,7 @@ class MediaPipeHolisticExtractor:
     def __init__(
         self,
         model_complexity: int = 1,
-        min_detection_confidence: float = 0.6,
+        min_detection_confidence: float = 0.5,
         min_tracking_confidence: float = 0.5,
         task_model_path: str | Path | None = None,
     ) -> None:
@@ -54,6 +54,8 @@ class MediaPipeHolisticExtractor:
         self._timestamp_ms = 0
         self._holistic = None
         self._mp = None
+        self._face_mesh = None
+        self._hands = None
 
         os.environ.setdefault(
             "MPLCONFIGDIR",
@@ -77,11 +79,25 @@ class MediaPipeHolisticExtractor:
         rgb.flags.writeable = False
         if self._mode == "legacy":
             results = self._holistic.process(rgb)
+            face_landmarks = _landmark_list(results.face_landmarks)
+            left_hand_landmarks = _landmark_list(results.left_hand_landmarks)
+            right_hand_landmarks = _landmark_list(results.right_hand_landmarks)
+
+            if self._face_mesh is not None and not face_landmarks:
+                face_results = self._face_mesh.process(rgb)
+                face_landmarks = _first_landmark_list(face_results.multi_face_landmarks)
+
+            if self._hands is not None and not (left_hand_landmarks and right_hand_landmarks):
+                hand_results = self._hands.process(rgb)
+                fallback_left, fallback_right = _split_hands_by_label(hand_results)
+                left_hand_landmarks = left_hand_landmarks or fallback_left
+                right_hand_landmarks = right_hand_landmarks or fallback_right
+
             return LandmarkResult(
                 pose_landmarks=_landmark_list(results.pose_landmarks),
-                face_landmarks=_landmark_list(results.face_landmarks),
-                left_hand_landmarks=_landmark_list(results.left_hand_landmarks),
-                right_hand_landmarks=_landmark_list(results.right_hand_landmarks),
+                face_landmarks=face_landmarks,
+                left_hand_landmarks=left_hand_landmarks,
+                right_hand_landmarks=right_hand_landmarks,
             )
 
         image = self._mp.Image(
@@ -100,6 +116,10 @@ class MediaPipeHolisticExtractor:
     def close(self) -> None:
         if self._holistic is not None:
             self._holistic.close()
+        if self._face_mesh is not None:
+            self._face_mesh.close()
+        if self._hands is not None:
+            self._hands.close()
 
     def _init_legacy_holistic(
         self,
@@ -132,6 +152,25 @@ class MediaPipeHolisticExtractor:
             min_tracking_confidence=min_tracking_confidence,
         )
         self._mode = "legacy"
+
+        face_mesh_module = getattr(getattr(mp, "solutions", None), "face_mesh", None)
+        hands_module = getattr(getattr(mp, "solutions", None), "hands", None)
+        if face_mesh_module is not None:
+            self._face_mesh = face_mesh_module.FaceMesh(
+                static_image_mode=False,
+                max_num_faces=1,
+                refine_landmarks=True,
+                min_detection_confidence=min_detection_confidence,
+                min_tracking_confidence=min_tracking_confidence,
+            )
+        if hands_module is not None:
+            self._hands = hands_module.Hands(
+                static_image_mode=False,
+                max_num_hands=2,
+                model_complexity=model_complexity,
+                min_detection_confidence=min(0.4, min_detection_confidence),
+                min_tracking_confidence=min(0.4, min_tracking_confidence),
+            )
 
     def _init_tasks_holistic(
         self,
@@ -176,6 +215,37 @@ def _landmark_list(container) -> list[Any] | None:
     if isinstance(container, list):
         return container or None
     return list(container.landmark)
+
+
+def _first_landmark_list(containers) -> list[Any] | None:
+    if not containers:
+        return None
+    return _landmark_list(containers[0])
+
+
+def _split_hands_by_label(results) -> tuple[list[Any] | None, list[Any] | None]:
+    if not getattr(results, "multi_hand_landmarks", None):
+        return None, None
+
+    left_hand = None
+    right_hand = None
+    handedness = getattr(results, "multi_handedness", None) or []
+    for index, landmarks in enumerate(results.multi_hand_landmarks):
+        label = ""
+        if index < len(handedness) and handedness[index].classification:
+            label = handedness[index].classification[0].label
+        points = _landmark_list(landmarks)
+        if label == "Left":
+            left_hand = points
+        elif label == "Right":
+            right_hand = points
+        elif points:
+            center_x = sum(float(point.x) for point in points) / len(points)
+            if center_x < 0.5 and right_hand is None:
+                right_hand = points
+            elif left_hand is None:
+                left_hand = points
+    return left_hand, right_hand
 
 
 def _ensure_task_model(path: Path) -> None:

@@ -22,11 +22,12 @@ def sample_sequence(features: list[np.ndarray], sequence_length: int) -> Sequenc
         sequence = [features[int(index)] for index in indices]
         padded_count = 0
     else:
-        indices = np.arange(frame_count, dtype=int)
+        indices = list(np.arange(frame_count, dtype=int))
         sequence = list(features)
         last = features[-1]
         padded_count = sequence_length - frame_count
         sequence.extend([last] * padded_count)
+        indices.extend([frame_count - 1] * padded_count)
 
     model_input = np.expand_dims(np.stack(sequence, axis=0).astype("float32"), axis=0)
     return SequenceSampleResult(

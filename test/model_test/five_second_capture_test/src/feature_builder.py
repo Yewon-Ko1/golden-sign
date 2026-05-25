@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 
 from .openpose_converter import get_people_object
-from .upper_body_pose import UPPER_BODY_ONLY, zero_out_lower_body_pose_points
+from .upper_body_pose import zero_out_lower_body_pose_points
 
 
 NOTEBOOK_FEATURE_FIELDS = [
@@ -25,8 +25,13 @@ class FeatureBuildResult:
 
 
 class FeatureBuilder:
-    def __init__(self, feature_fields: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        feature_fields: list[str] | None = None,
+        upper_body_only: bool = True,
+    ) -> None:
         self.feature_fields = feature_fields or list(NOTEBOOK_FEATURE_FIELDS)
+        self.upper_body_only = upper_body_only
 
     def build(self, frame_json: dict[str, Any]) -> FeatureBuildResult:
         people = get_people_object(frame_json)
@@ -34,14 +39,14 @@ class FeatureBuilder:
         pose_point_count = 0
         for field_name in self.feature_fields:
             points = _get_one_field(people, field_name)
-            if UPPER_BODY_ONLY and field_name == "pose_keypoints_2d":
+            if self.upper_body_only and field_name == "pose_keypoints_2d":
                 points = zero_out_lower_body_pose_points(points)
                 pose_point_count = len(points)
             all_points.append(points)
 
         points = np.concatenate(all_points, axis=0).astype("float32")
         normalized, stats = _normalize_points(points)
-        if UPPER_BODY_ONLY and pose_point_count:
+        if self.upper_body_only and pose_point_count:
             normalized[:pose_point_count] = zero_out_lower_body_pose_points(
                 normalized[:pose_point_count]
             )
